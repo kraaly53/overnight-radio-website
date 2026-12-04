@@ -1,13 +1,13 @@
 <?php
 /*
  * Overnight Radio — contact form.
- * contact.html sends the form here; this emails it to info@overnightradio.com.
+ * contact.html sends the form here; this emails it to overnight@voiceaudio.ca (as the old site did).
  * It runs on the real server only (GitHub Pages can't run PHP), so the preview's form sends to
  * https://overnightradio.com/contact.php once this file has been published.
  */
 
 // ---- Settings ---------------------------------------------------------------------------------
-const SEND_TO   = 'info@overnightradio.com';
+const SEND_TO   = 'overnight@voiceaudio.ca';      // the hosting mail server has no info@ mailbox, so it refuses info@overnightradio.com
 const SEND_FROM = 'website@overnightradio.com';      // must be an @overnightradio.com address
 const SUBJECT   = 'Website Inquiry';
 const ALLOWED_ORIGINS = [                             // sites allowed to send to this form
