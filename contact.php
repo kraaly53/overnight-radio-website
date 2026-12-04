@@ -118,7 +118,7 @@ function smtp_send(array $c, string $from, string $to, string $subject, string $
         if ($line !== '') fwrite($fp, $line . "\r\n");
         $reply = $read();
         if (!in_array((int)substr($reply, 0, 3), $ok, true)) {
-            $smtpStep = $step . ' ' . ((int)substr($reply, 0, 3) ?: 'no-reply');
+            $smtpStep = $step . ' ' . (trim(substr(preg_replace('/\s+/', ' ', $reply), 0, 160)) ?: 'no reply');
             error_log('contact.php: SMTP said ' . trim($reply));
             return false;
         }
