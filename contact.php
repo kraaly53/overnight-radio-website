@@ -19,6 +19,8 @@ const MIN_SECONDS  = 3;   // real people take longer than this to fill the form 
 const MAX_PER_HOUR = 5;   // messages allowed from one visitor per hour
 // ------------------------------------------------------------------------------------------------
 
+$smtpStep = '';   // set by smtp_send() when sending fails, e.g. "login 535"
+
 // Never print PHP warnings into the reply (they break the page's message and reveal server paths).
 ini_set('display_errors', '0');
 
@@ -38,11 +40,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
 $wantsJson = stripos($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json') !== false;
 
 function finish(bool $ok, string $message, int $code = 200): void {
-    global $wantsJson;
+    global $wantsJson, $smtpStep;
     if ($wantsJson) {
         http_response_code($code);
         header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => $ok, 'message' => $message]);
+        $reply = ['ok' => $ok, 'message' => $message];
+        if (!$ok && $smtpStep !== '') $reply['step'] = $smtpStep;   // which mail step failed (no private details)
+        echo json_encode($reply);
     } else {
         header('Location: contact.html?sent=' . ($ok ? '1' : '0'), true, 303);
     }
@@ -100,33 +104,40 @@ $sent ? finish(true, 'Message sent.')
 function smtp_send(array $c, string $from, string $to, string $subject, string $body, array $headers): bool {
     $port = (int)($c['port'] ?? 587);
     $host = ($port === 465 ? 'ssl://' : 'tcp://') . $c['host'];
+    global $smtpStep;
     $fp = @stream_socket_client("$host:$port", $errno, $errstr, 15);
-    if (!$fp) { error_log("contact.php: cannot connect to {$c['host']}:$port ($errstr)"); return false; }
+    if (!$fp) { $smtpStep = "connect $errno"; error_log("contact.php: cannot connect to {$c['host']}:$port ($errstr)"); return false; }
     stream_set_timeout($fp, 15);
     $read = function () use ($fp) {
         $data = '';
         while (($line = fgets($fp, 515)) !== false) { $data .= $line; if (isset($line[3]) && $line[3] === ' ') break; }
         return $data;
     };
-    $cmd = function (string $line, array $ok) use ($fp, $read) {
+    $cmd = function (string $line, array $ok, string $step) use ($fp, $read) {
+        global $smtpStep;
         if ($line !== '') fwrite($fp, $line . "\r\n");
         $reply = $read();
         if (!in_array((int)substr($reply, 0, 3), $ok, true)) {
+            $smtpStep = $step . ' ' . ((int)substr($reply, 0, 3) ?: 'no-reply');
             error_log('contact.php: SMTP said ' . trim($reply));
             return false;
         }
         return true;
     };
     $me = $_SERVER['SERVER_NAME'] ?? 'overnightradio.com';
-    $ok = $cmd('', [220]) && $cmd("EHLO $me", [250]);
+    $ok = $cmd('', [220], 'greeting') && $cmd("EHLO $me", [250], 'hello');
     if ($ok && $port !== 465) {
-        $ok = $cmd('STARTTLS', [220])
-           && stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)
-           && $cmd("EHLO $me", [250]);
+        $ok = $cmd('STARTTLS', [220], 'starttls');
+        if ($ok && !@stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+            $smtpStep = 'tls';
+            error_log('contact.php: TLS failed: ' . (error_get_last()['message'] ?? ''));
+            $ok = false;
+        }
+        $ok = $ok && $cmd("EHLO $me", [250], 'hello-tls');
     }
-    $ok = $ok && $cmd('AUTH LOGIN', [334]) && $cmd(base64_encode($c['username']), [334])
-              && $cmd(base64_encode($c['password']), [235])
-              && $cmd("MAIL FROM:<$from>", [250]) && $cmd("RCPT TO:<$to>", [250, 251]) && $cmd('DATA', [354]);
+    $ok = $ok && $cmd('AUTH LOGIN', [334], 'login') && $cmd(base64_encode($c['username']), [334], 'login-user')
+              && $cmd(base64_encode($c['password']), [235], 'login-password')
+              && $cmd("MAIL FROM:<$from>", [250], 'from') && $cmd("RCPT TO:<$to>", [250, 251], 'to') && $cmd('DATA', [354], 'data');
     if ($ok) {
         $msg = implode("\r\n", array_merge([
             'To: <' . $to . '>',
@@ -135,7 +146,7 @@ function smtp_send(array $c, string $from, string $to, string $subject, string $
             'Message-ID: <' . bin2hex(random_bytes(12)) . '@overnightradio.com>',
         ], $headers)) . "\r\n\r\n" . str_replace("\n", "\r\n", str_replace("\r\n", "\n", $body));
         $msg = preg_replace('/^\./m', '..', $msg);   // a line starting with "." must be doubled
-        $ok = $cmd($msg . "\r\n.", [250]);
+        $ok = $cmd($msg . "\r\n.", [250], 'send');
     }
     @fwrite($fp, "QUIT\r\n");
     fclose($fp);
