@@ -1,13 +1,13 @@
 <?php
 /*
  * Overnight Radio — contact form.
- * contact.html sends the form here; this emails it to overnight@voiceaudio.ca (as the old site did).
+ * contact.html sends the form here; this emails it to info@overnightradio.com.
  * It runs on the real server only (GitHub Pages can't run PHP), so the preview's form sends to
  * https://overnightradio.com/contact.php once this file has been published.
  */
 
 // ---- Settings ---------------------------------------------------------------------------------
-const SEND_TO   = 'overnight@voiceaudio.ca';      // the hosting mail server has no info@ mailbox, so it refuses info@overnightradio.com
+const SEND_TO   = 'info@overnightradio.com';
 const SEND_FROM = 'website@overnightradio.com';      // must be an @overnightradio.com address
 const SUBJECT   = 'Website Inquiry';
 const ALLOWED_ORIGINS = [                             // sites allowed to send to this form
@@ -96,6 +96,19 @@ $headers = [
 $sent = is_array($smtp) && !empty($smtp['host'])
     ? smtp_send($smtp, $from, SEND_TO, SUBJECT, $body, $headers)
     : @mail(SEND_TO, SUBJECT, $body, implode("\r\n", $headers), '-f' . $from);
+// The hosting mail server thinks it handles overnightradio.com and refuses info@ ("550 No such user here"), but
+// the real inbox is wherever the domain's MX record points (Amazon WorkMail). If the recipient was refused,
+// hand the message straight to that inbox server, the way any outside mail server would (no login needed).
+if (!$sent && strpos($smtpStep, 'to 5') === 0) {
+    $relayStep = $smtpStep;
+    $domain = substr(strrchr(SEND_TO, '@'), 1);
+    $mx = [];
+    if (!@getmxrr($domain, $mx) || !$mx) $mx = [$domain];
+    foreach ($mx as $mxHost) {
+        if ($sent = smtp_send(['host' => $mxHost, 'port' => 25], $from, SEND_TO, SUBJECT, $body, $headers)) break;
+    }
+    if (!$sent) $smtpStep = "relay: $relayStep | direct: $smtpStep";
+}
 $sent ? finish(true, 'Message sent.')
       : finish(false, 'Sorry, your message could not be sent. Please email info@overnightradio.com.', 500);
 
@@ -135,9 +148,11 @@ function smtp_send(array $c, string $from, string $to, string $subject, string $
         }
         $ok = $ok && $cmd("EHLO $me", [250], 'hello-tls');
     }
-    $ok = $ok && $cmd('AUTH LOGIN', [334], 'login') && $cmd(base64_encode($c['username']), [334], 'login-user')
-              && $cmd(base64_encode($c['password']), [235], 'login-password')
-              && $cmd("MAIL FROM:<$from>", [250], 'from') && $cmd("RCPT TO:<$to>", [250, 251], 'to') && $cmd('DATA', [354], 'data');
+    if ($ok && !empty($c['username'])) {   // no username = deliver directly to the recipient's server, no login
+        $ok = $cmd('AUTH LOGIN', [334], 'login') && $cmd(base64_encode($c['username']), [334], 'login-user')
+           && $cmd(base64_encode($c['password']), [235], 'login-password');
+    }
+    $ok = $ok && $cmd("MAIL FROM:<$from>", [250], 'from') && $cmd("RCPT TO:<$to>", [250, 251], 'to') && $cmd('DATA', [354], 'data');
     if ($ok) {
         $msg = implode("\r\n", array_merge([
             'To: <' . $to . '>',

@@ -100,14 +100,14 @@ These touch several files at once, so ask the developer (or ask ChatGPT carefull
   the server's own `.htaccess` by hand if wanted; GitHub Pages ignores it.
   GitHub Pages can't run PHP, so any `.php` files work on the real server only.
 - **Contact form:** `contact.html` posts to `contact.php`, which emails each message to
-  overnight@voiceaudio.ca, as the old site did (sender `website@overnightradio.com`, with Reply-To set to the visitor, so replying
+  info@overnightradio.com (sender `website@overnightradio.com`, with Reply-To set to the visitor, so replying
   goes straight to them). The addresses, subject, allowed sites and spam limits are the settings at the top of
   `contact.php`. Spam protection: a hidden field, a 3-second minimum and 5 messages per visitor per hour.
   PHP only runs on the real server, so on the GitHub Pages preview the form sends to
   `https://overnightradio.com/contact.php` instead — it works from the preview only after `contact.php` has been
-  published. It can't send to info@overnightradio.com: the hosting mail server thinks it handles that domain
-  but has no info@ mailbox, so it refuses ("No such user here"); adding an info@ forwarder in the Site4Now control
-  panel would fix that. overnightradio.com is Windows hosting (Site4Now) with no local mail server, so `contact.php` logs in
+  published. The hosting mail server thinks it handles overnightradio.com but has no info@ mailbox, so it refuses
+  info@ ("No such user here"); when that happens `contact.php` delivers the message straight to the domain's own
+  inbox server (its MX record, Amazon WorkMail) instead. overnightradio.com is Windows hosting (Site4Now) with no local mail server, so `contact.php` logs in
   to a mail server (SMTP) to send. Add these repository **secrets** and run the publish: `SMTP_HOST`, `SMTP_PORT`
   (465 for SSL, otherwise STARTTLS, default 587), `SMTP_USERNAME`, `SMTP_PASSWORD`, and optionally `SMTP_FROM`
   (the sender address; defaults to the username if it's an email address). The domain's SPF record allows
