@@ -41,11 +41,11 @@ $wantsJson = stripos($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json') !== fals
 
 function finish(bool $ok, string $message, int $code = 200): void {
     global $wantsJson, $smtpStep;
+    if (!$ok && $smtpStep !== '') error_log("contact.php: sending failed at: $smtpStep");   // server log only
     if ($wantsJson) {
         http_response_code($code);
         header('Content-Type: application/json; charset=utf-8');
         $reply = ['ok' => $ok, 'message' => $message];
-        if (!$ok && $smtpStep !== '') $reply['step'] = $smtpStep;   // which mail step failed (no private details)
         echo json_encode($reply);
     } else {
         header('Location: contact.html?sent=' . ($ok ? '1' : '0'), true, 303);
